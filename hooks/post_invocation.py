@@ -38,7 +38,7 @@ DEFAULT_SETTINGS = {
     "final_mode": "auto",
     "final_min_words": 61,
     "adaptive_clean_above_words": 450,
-    "dual_modes": "when_clean",
+    "dual_modes": "always",
     "brief_max_tokens": 200,
     "final_max_tokens": 700,
     "checkpoint_every_tool_steps": 5,
@@ -635,7 +635,7 @@ def main() -> None:
             mode = "clean" if words > clean_above else "brief"
         else:
             mode = raw_mode
-        dual_setting = str(cfg.get("dual_modes", "when_clean")).lower()
+        dual_setting = str(cfg.get("dual_modes", "always")).lower()
         want_dual = (dual_setting == "always") or (dual_setting == "when_clean" and mode != "brief")
         fmt = str(cfg.get("format", "auto"))
 

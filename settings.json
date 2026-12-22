@@ -7,7 +7,7 @@
   "final_mode": "auto",
   "final_min_words": 61,
   "adaptive_clean_above_words": 450,
-  "dual_modes": "when_clean",
+  "dual_modes": "always",
   "brief_max_tokens": 200,
   "final_max_tokens": 700,
   "checkpoint_every_tool_steps": 5,

@@ -21,7 +21,7 @@ agy plugin install github:adola700/unslopper-plugin
 - Uses root `plugin.json`, `hooks.json`, `hooks/post_invocation.py`, `settings.json`, and `skills/unslopper/SKILL.md`.
 - Injects a themed inline HTML card (`✦ Unslopped` + Copy button, native Mermaid SVG below) via `metadata.user_markdown` with `systemMessage: ""` (zero tokens added to model context).
 - Default smart adaptive mode (`final_mode: "auto"`): skips `<= 60` words, uses `brief` for `61–450` words, and `clean` for `> 450` words, plus a `brief` progress card every 5 tool steps.
-- When `clean` runs (`> 450` words, configurable via `dual_modes`: `"when_clean"` | `"always"` | `"off"`), automatically generates a **Brief** version in ~2.5 s by reusing the llama.cpp KV cache (2nd turn) and shows clickable **Brief | Clean** toggle tabs in the card header.
+- Every card (`> 60` words, configurable via `dual_modes`: `"always"` | `"when_clean"` | `"off"`) automatically generates both **Brief** and **Clean** by reusing the llama.cpp KV cache on the 2nd turn and shows clickable **Brief | Clean** toggle tabs in the card header (`Brief` active for `61–450w`, `Clean` active for `> 450w`).
 - Customize in `settings.json` (`final_mode`: `auto` | `brief` | `clean` | `full` | `eli5`, `adaptive_clean_above_words`, `dual_modes`, `format`: `auto` | `prose` | `bullets` | `flowchart`, `checkpoint_every_tool_steps`).
 
 ### Claude Code
