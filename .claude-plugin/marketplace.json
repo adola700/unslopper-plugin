@@ -1,0 +1,14 @@
+{
+  "name": "unslopper",
+  "description": "Local Unslopper v9.2 plugin for Claude Code (Brief / Clean cards via llama.cpp)",
+  "owner": {
+    "name": "adola700"
+  },
+  "plugins": [
+    {
+      "name": "unslopper",
+      "source": "./claude-code",
+      "description": "Clean monochrome Unslopped cards (Brief / Clean only) below Claude replies using local llama.cpp"
+    }
+  ]
+}

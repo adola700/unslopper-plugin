@@ -1,0 +1,17 @@
+{
+  "name": "unslopper",
+  "displayName": "Unslopper",
+  "version": "1.0.0",
+  "description": "Adds a clean Unslopped card below dense agent answers and 5-step progress checkpoints using local Unslopper v9.2 (llama.cpp).",
+  "author": {
+    "name": "adola700",
+    "url": "https://github.com/adola700"
+  },
+  "homepage": "https://github.com/adola700/unslopper-plugin",
+  "repository": "https://github.com/adola700/unslopper-plugin",
+  "suggestedPrompts": [
+    "Switch Unslopper final mode to brief, clean, full, or eli5",
+    "Unslop the last response in ELI5 mode with a flowchart",
+    "Check Unslopper hook logs and local llama-server status"
+  ]
+}

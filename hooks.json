@@ -1,0 +1,12 @@
+{
+  "unslopper-auto-rewrite": {
+    "enabled": true,
+    "PostInvocation": [
+      {
+        "type": "command",
+        "command": "python3 ./hooks/post_invocation.py",
+        "timeout": 90
+      }
+    ]
+  }
+}

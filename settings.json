@@ -1,0 +1,19 @@
+{
+  "enabled": true,
+  "server_url": "http://127.0.0.1:8080/v1/chat/completions",
+  "health_url": "http://127.0.0.1:8080/health",
+  "model": "unslopper-v9.2",
+  "format": "auto",
+  "final_mode": "auto",
+  "final_min_words": 61,
+  "adaptive_clean_above_words": 250,
+  "brief_max_tokens": 200,
+  "final_max_tokens": 700,
+  "checkpoint_every_tool_steps": 5,
+  "checkpoint_mode": "brief",
+  "checkpoint_max_tokens": 180,
+  "request_timeout_sec": 75,
+  "skip_if_contains": [
+    "<agent-embed"
+  ]
+}

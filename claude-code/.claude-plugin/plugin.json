@@ -1,0 +1,42 @@
+{
+  "name": "unslopper",
+  "version": "1.0.0",
+  "description": "Adds a clean Unslopped card (Brief or Clean mode, zero full bloat) below Claude replies using local Unslopper v9.2 (llama.cpp on 127.0.0.1:8080).",
+  "author": { "name": "adola700", "url": "https://github.com/adola700" },
+  "homepage": "https://github.com/adola700/unslopper-plugin",
+  "repository": "https://github.com/adola700/unslopper-plugin",
+  "license": "MIT",
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "mode": {
+      "type": "string",
+      "title": "Mode (auto | brief | clean)",
+      "description": "auto uses brief for 61-250w and clean for >250w; or pin brief or clean (full disabled for Claude)",
+      "default": "auto"
+    },
+    "minWords": {
+      "type": "number",
+      "title": "Minimum words",
+      "description": "Skip unslopping replies shorter than this word count",
+      "default": 61
+    },
+    "cleanAboveWords": {
+      "type": "number",
+      "title": "Clean mode cutoff (words)",
+      "description": "In auto mode, switch from brief to clean above this word count",
+      "default": 250
+    },
+    "checkpointEvery": {
+      "type": "number",
+      "title": "Progress checkpoint every N tool steps",
+      "description": "Show a brief progress summary every N tool-using steps (0 disables)",
+      "default": 5
+    },
+    "serverUrl": {
+      "type": "string",
+      "title": "Local llama-server URL",
+      "description": "OpenAI-compatible chat completions endpoint",
+      "default": "http://127.0.0.1:8080/v1/chat/completions"
+    }
+  }
+}
