@@ -37,7 +37,8 @@ DEFAULT_SETTINGS = {
     "format": "auto",
     "final_mode": "auto",
     "final_min_words": 61,
-    "adaptive_clean_above_words": 250,
+    "adaptive_clean_above_words": 450,
+    "dual_modes": "when_clean",
     "brief_max_tokens": 200,
     "final_max_tokens": 700,
     "checkpoint_every_tool_steps": 5,
@@ -202,21 +203,25 @@ def server_ready(health_url: str) -> bool:
         return False
 
 
-def call_unslopper(text: str, mode: str, fmt: str, max_tokens: int, cfg: dict) -> tuple[str, str, float]:
+def _strip_think_and_route(raw: str, fmt: str) -> tuple[str, str]:
+    raw = re.sub(r"<think>[\s\S]*?</think>", "", raw).strip()
+    route = fmt
+    m = re.match(r"^\s*<fmt:(prose|mixed|bullets|flowchart)>\s*\n?", raw, flags=re.I)
+    if m:
+        route = f"{fmt}->{m.group(1).lower()}"
+        raw = raw[m.end() :].strip()
+    return raw, route
+
+
+def _post_chat(messages: list[dict], max_tokens: int, cfg: dict) -> tuple[str, dict, float]:
     t0 = time.monotonic()
-    # Cap input gently to stay well inside -c 10240 (~24k chars ~ 6k-7k tokens)
-    clipped = text.strip()
-    if len(clipped) > 24000:
-        clipped = clipped[:24000] + "\n[...truncated for local context limit...]"
     body = json.dumps(
         {
             "model": cfg.get("model", "unslopper-v9.2"),
             "temperature": 0.0,
             "max_tokens": int(max_tokens),
-            "messages": [
-                {"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "user", "content": f"[mode={mode} | format={fmt}]\n\n{clipped}"},
-            ],
+            "cache_prompt": True,
+            "messages": messages,
         }
     ).encode("utf-8")
     req = urllib.request.Request(
@@ -227,15 +232,65 @@ def call_unslopper(text: str, mode: str, fmt: str, max_tokens: int, cfg: dict) -
     with urllib.request.urlopen(req, timeout=int(cfg.get("request_timeout_sec", 75))) as resp:
         data = json.loads(resp.read().decode("utf-8"))
     raw = (data.get("choices") or [{}])[0].get("message", {}).get("content", "")
-    raw = re.sub(r"<think>[\s\S]*?</think>", "", raw).strip()
+    timings = data.get("timings") or {}
+    return raw, timings, time.monotonic() - t0
 
-    route = fmt
-    m = re.match(r"^\s*<fmt:(prose|mixed|bullets|flowchart)>\s*\n?", raw, flags=re.I)
-    if m:
-        route = f"{fmt}->{m.group(1).lower()}"
-        raw = raw[m.end() :].strip()
-    dt = time.monotonic() - t0
-    return raw, route, dt
+
+def call_unslopper(text: str, mode: str, fmt: str, max_tokens: int, cfg: dict) -> tuple[str, str, float]:
+    # Cap input gently to stay well inside -c 10240 (~24k chars ~ 6k-7k tokens)
+    clipped = text.strip()
+    if len(clipped) > 24000:
+        clipped = clipped[:24000] + "\n[...truncated for local context limit...]"
+    msgs = [
+        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "user", "content": f"[mode={mode} | format={fmt}]\n\n{clipped}"},
+    ]
+    raw, _, dt = _post_chat(msgs, max_tokens, cfg)
+    out, route = _strip_think_and_route(raw, fmt)
+    return out, route, dt
+
+
+def call_unslopper_dual(
+    text: str, primary_mode: str, fmt: str, cfg: dict
+) -> tuple[dict[str, str], str, float, int]:
+    """Generate primary mode + secondary mode reusing the full llama.cpp KV cache (2nd turn)."""
+    clipped = text.strip()
+    if len(clipped) > 24000:
+        clipped = clipped[:24000] + "\n[...truncated for local context limit...]"
+    secondary_mode = "brief" if primary_mode != "brief" else "clean"
+    p_tok = int(cfg.get("brief_max_tokens", 200)) if primary_mode == "brief" else int(cfg.get("final_max_tokens", 700))
+    s_tok = int(cfg.get("brief_max_tokens", 200)) if secondary_mode == "brief" else int(cfg.get("final_max_tokens", 700))
+
+    msgs1 = [
+        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "user", "content": f"[mode={primary_mode} | format={fmt}]\n\n{clipped}"},
+    ]
+    raw1, _, dt1 = _post_chat(msgs1, p_tok, cfg)
+    out1, route1 = _strip_think_and_route(raw1, fmt)
+    outputs = {primary_mode: out1}
+    total_dt = dt1
+    cache_n = 0
+
+    if out1:
+        follow_hint = (
+            "[mode=brief | format=prose]\n\nNow compress the same source into an ultra-short brief."
+            if secondary_mode == "brief"
+            else f"[mode=clean | format={fmt}]\n\nNow give the fuller clean summary of the same source."
+        )
+        msgs2 = msgs1 + [
+            {"role": "assistant", "content": raw1.strip()},
+            {"role": "user", "content": follow_hint},
+        ]
+        try:
+            raw2, tm2, dt2 = _post_chat(msgs2, s_tok, cfg)
+            out2, _ = _strip_think_and_route(raw2, "prose" if secondary_mode == "brief" else fmt)
+            if out2:
+                outputs[secondary_mode] = out2
+            total_dt += dt2
+            cache_n = int(tm2.get("cache_n") or 0)
+        except Exception as exc:
+            log(f"dual secondary ({secondary_mode}) failed: {exc}")
+    return outputs, route1, total_dt, cache_n
 
 
 def md_inline_to_html(text: str) -> str:
@@ -316,11 +371,85 @@ def md_body_to_html(md_text: str) -> str:
     return "\n".join(blocks)
 
 
-def write_card_html(art_dir: Path, step_idx: int | str, label: str, body_md: str, is_progress: bool = False) -> Path:
+def write_card_html(
+    art_dir: Path,
+    step_idx: int | str,
+    label: str,
+    body_md: str,
+    is_progress: bool = False,
+    modes: dict[str, str] | None = None,
+    default_mode: str | None = None,
+) -> Path:
     art_dir.mkdir(parents=True, exist_ok=True)
     card_path = art_dir / f"unslop_card_{step_idx}.html"
     accent_cls = "border-l-[var(--muted-foreground)]" if is_progress else "border-l-[var(--primary)]"
     icon = "▸" if is_progress else "✦"
+
+    if modes and len(modes) >= 2:
+        order = [m for m in ("brief", "clean", "full", "eli5") if m in modes]
+        for m in modes:
+            if m not in order:
+                order.append(m)
+        active = default_mode if default_mode in modes else order[0]
+        tabs_html = "".join(
+            f'<button data-tab="{m}" onclick="setTab(\'{m}\')" '
+            f'class="tab-btn rounded px-2 py-0.5 text-xs font-medium cursor-pointer border '
+            f'{"bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]" if m == active else "border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]"}">'
+            f'{m.capitalize()}</button>'
+            for m in order
+        )
+        panels_html = "".join(
+            f'<div data-panel="{m}" class="mode-panel text-sm text-[var(--foreground)] space-y-2{"" if m == active else " hidden"}">'
+            f'{md_body_to_html(modes[m])}</div>'
+            for m in order
+        )
+        raw_map_json = json.dumps(modes)
+        doc = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+</head>
+<body class="bg-transparent text-[var(--foreground)] antialiased p-0 m-0">
+  <div class="my-1 rounded-lg border border-[var(--card-border)] border-l-4 {accent_cls} bg-[var(--card)] px-4 py-3 space-y-2">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2">
+        <span class="inline-flex items-center gap-1 rounded-full border border-[var(--border)] px-2.5 py-0.5 text-xs font-semibold tracking-wide text-[var(--foreground)]">{icon} {html.escape(label)}</span>
+        <div class="inline-flex items-center gap-1">{tabs_html}</div>
+      </div>
+      <button id="copyBtn" onclick="copyOut()" class="rounded border border-[var(--border)] px-2 py-0.5 text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer">Copy</button>
+    </div>
+    {panels_html}
+  </div>
+<script>
+const RAW_MAP = {raw_map_json};
+let ACTIVE = {json.dumps(active)};
+function setTab(m) {{
+  ACTIVE = m;
+  document.querySelectorAll('.mode-panel').forEach((el) => {{
+    el.classList.toggle('hidden', el.dataset.panel !== m);
+  }});
+  document.querySelectorAll('.tab-btn').forEach((el) => {{
+    const on = el.dataset.tab === m;
+    el.className = 'tab-btn rounded px-2 py-0.5 text-xs font-medium cursor-pointer border ' +
+      (on ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]'
+          : 'border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]');
+  }});
+}}
+function copyOut() {{
+  navigator.clipboard?.writeText(RAW_MAP[ACTIVE] || '');
+  const b = document.getElementById('copyBtn');
+  b.textContent = 'Copied';
+  setTimeout(() => b.textContent = 'Copy', 1200);
+}}
+</script>
+</body>
+</html>
+"""
+        card_path.write_text(doc, encoding="utf-8")
+        return card_path
+
     body_html = md_body_to_html(body_md)
     raw_json = json.dumps(body_md)
     doc = f"""<!DOCTYPE html>
@@ -354,7 +483,15 @@ function copyOut() {{
     return card_path
 
 
-def format_box(label: str, body: str, payload: dict, step_idx: int | str, is_progress: bool = False) -> str:
+def format_box(
+    label: str,
+    body: str,
+    payload: dict,
+    step_idx: int | str,
+    is_progress: bool = False,
+    modes: dict[str, str] | None = None,
+    default_mode: str | None = None,
+) -> str:
     clean_body = body.strip()
     art = payload.get("artifactDirectoryPath")
     if not art:
@@ -368,9 +505,21 @@ def format_box(label: str, body: str, payload: dict, step_idx: int | str, is_pro
         return ""
 
     prose_only = re.sub(r"```mermaid[\s\S]*?```", _grab, clean_body, flags=re.I).strip()
+    cleaned_modes = None
+    if modes and len(modes) >= 2:
+        cleaned_modes = {}
+        for mk, mv in modes.items():
+            # Keep mermaid extraction only on primary so we don't duplicate diagrams
+            if mk == default_mode:
+                cleaned_modes[mk] = prose_only
+            else:
+                cleaned_modes[mk] = re.sub(r"```mermaid[\s\S]*?```", "", mv.strip(), flags=re.I).strip()
     parts: list[str] = []
-    if prose_only:
-        card_path = write_card_html(Path(art), step_idx, label, prose_only, is_progress=is_progress)
+    if prose_only or cleaned_modes:
+        card_path = write_card_html(
+            Path(art), step_idx, label, prose_only,
+            is_progress=is_progress, modes=cleaned_modes, default_mode=default_mode,
+        )
         parts.append(f'<agent-embed src="file://{card_path}"></agent-embed>')
     if mermaid_blocks:
         parts.append("\n\n".join(mermaid_blocks))
@@ -481,21 +630,33 @@ def main() -> None:
             emit({})
             return
         raw_mode = str(cfg.get("final_mode", "auto")).lower()
-        clean_above = int(cfg.get("adaptive_clean_above_words", 250))
+        clean_above = int(cfg.get("adaptive_clean_above_words", 450))
         if raw_mode == "auto":
             mode = "clean" if words > clean_above else "brief"
         else:
             mode = raw_mode
-        max_tok = int(cfg.get("brief_max_tokens", 200)) if mode == "brief" else int(cfg.get("final_max_tokens", 700))
+        dual_setting = str(cfg.get("dual_modes", "when_clean")).lower()
+        want_dual = (dual_setting == "always") or (dual_setting == "when_clean" and mode != "brief")
         fmt = str(cfg.get("format", "auto"))
-        out, route, dt = call_unslopper(content, mode, fmt, max_tok, cfg)
+
+        modes_map: dict[str, str] | None = None
+        if want_dual:
+            modes_map, route, dt, cache_n = call_unslopper_dual(content, mode, fmt, cfg)
+            out = modes_map.get(mode, "")
+        else:
+            max_tok = int(cfg.get("brief_max_tokens", 200)) if mode == "brief" else int(cfg.get("final_max_tokens", 700))
+            out, route, dt = call_unslopper(content, mode, fmt, max_tok, cfg)
+            cache_n = 0
         if not out:
             emit({})
             return
         seen["last_step"] = step_idx
         save_state(st_path, state)
-        box = format_box("Unslopped", out, payload, step_idx or int(time.time()), is_progress=False)
-        log(f"injected final step={step_idx} mode={mode} in_w={words} out_w={len(out.split())} route={route} dt={dt:.1f}s")
+        box = format_box(
+            "Unslopped", out, payload, step_idx or int(time.time()),
+            is_progress=False, modes=modes_map, default_mode=mode,
+        )
+        log(f"injected final step={step_idx} mode={mode} dual={bool(modes_map and len(modes_map)>=2)} kv_cache={cache_n} in_w={words} out_w={len(out.split())} route={route} dt={dt:.1f}s")
         emit_user_markdown(box)
         return
 

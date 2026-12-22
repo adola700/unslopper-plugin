@@ -14,7 +14,7 @@ const BASE_SETTINGS = {
   enabled: true,
   mode: 'auto',
   minWords: 61,
-  cleanAboveWords: 250,
+  cleanAboveWords: 450,
   checkpointEvery: 5,
   serverUrl: 'http://127.0.0.1:8080/v1/chat/completions',
 }

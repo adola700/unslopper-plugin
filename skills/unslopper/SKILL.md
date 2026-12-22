@@ -22,9 +22,10 @@ very next turn — no restart required):
 | Key | Default | Options / Notes |
 | --- | --- | --- |
 | `enabled` | `true` | Master on/off toggle for auto-rewriting |
-| `final_mode` | `"auto"` | `"auto"` (`brief` for `61–250w`, `clean` for `>250w`) \| `"brief"` \| `"clean"` \| `"full"` \| `"eli5"` |
+| `final_mode` | `"auto"` | `"auto"` (`brief` for `61–450w`, `clean` for `>450w`) \| `"brief"` \| `"clean"` \| `"full"` \| `"eli5"` |
 | `final_min_words` | `61` | Skip replies `<= 60` words (`0` = always) |
-| `adaptive_clean_above_words` | `250` | Word cutoff where `"auto"` switches from `brief` to `clean` |
+| `adaptive_clean_above_words` | `450` | Word cutoff where `"auto"` switches from `brief` to `clean` |
+| `dual_modes` | `"when_clean"` | `"when_clean"` (generate KV-cached `Brief` + `Clean` toggle when `>450w`) \| `"always"` \| `"off"` |
 | `final_max_tokens` | `700` | Bump to `1800` when using `final_mode: "full"` |
 | `format` | `"auto"` | `"auto"` (prose/mixed/bullets/flowchart) \| `"prose"` \| `"bullets"` \| `"flowchart"` |
 | `checkpoint_every_tool_steps` | `5` | Show a mid-turn progress recap every `N` tool steps (`0` = final only, `1` = every status update) |

@@ -42,7 +42,7 @@ const DEFAULT_SETTINGS: UnslopSettings = {
   enabled: true,
   mode: 'auto',
   minWords: 61,
-  cleanAboveWords: 250,
+  cleanAboveWords: 450,
   checkpointEvery: 5,
   serverUrl: 'http://127.0.0.1:8080/v1/chat/completions',
 }
@@ -59,7 +59,7 @@ const stateAtom = atom({ plugin: 'unslopper', key: 'state' } as const, DEFAULT_S
 
 const HELP_TEXT = [
   'Unslopper commands (Brief / Clean only):',
-  '  /unslop auto      smart adaptive: skip <=60w, brief 61-250w, clean >250w',
+  '  /unslop auto      smart adaptive: skip <=60w, brief 61-450w, clean >450w',
   '  /unslop brief     switch to Brief mode and rewrite last reply',
   '  /unslop clean     switch to Clean mode and rewrite last reply',
   '  /unslop on | off  enable or disable automatic Unslopped cards',
@@ -287,7 +287,7 @@ export const register: Register = (on, options) => {
     enabled: true,
     mode: normalizeModePref(options['mode'] ?? 'auto'),
     minWords: Number(options['minWords'] ?? 61),
-    cleanAboveWords: Number(options['cleanAboveWords'] ?? 250),
+    cleanAboveWords: Number(options['cleanAboveWords'] ?? 450),
     checkpointEvery: Number(options['checkpointEvery'] ?? 5),
     serverUrl: String(options['serverUrl'] ?? DEFAULT_SETTINGS.serverUrl),
   }

@@ -20,8 +20,9 @@ agy plugin install github:adola700/unslopper-plugin
 ```
 - Uses root `plugin.json`, `hooks.json`, `hooks/post_invocation.py`, `settings.json`, and `skills/unslopper/SKILL.md`.
 - Injects a themed inline HTML card (`✦ Unslopped` + Copy button, native Mermaid SVG below) via `metadata.user_markdown` with `systemMessage: ""` (zero tokens added to model context).
-- Default smart adaptive mode (`final_mode: "auto"`): skips `<= 60` words, uses `brief` for `61–250` words, and `clean` for `> 250` words, plus a `brief` progress card every 5 tool steps.
-- Customize in `settings.json` (`final_mode`: `auto` | `brief` | `clean` | `full` | `eli5`, `format`: `auto` | `prose` | `bullets` | `flowchart`, `checkpoint_every_tool_steps`).
+- Default smart adaptive mode (`final_mode: "auto"`): skips `<= 60` words, uses `brief` for `61–450` words, and `clean` for `> 450` words, plus a `brief` progress card every 5 tool steps.
+- When `clean` runs (`> 450` words, configurable via `dual_modes`: `"when_clean"` | `"always"` | `"off"`), automatically generates a **Brief** version in ~2.5 s by reusing the llama.cpp KV cache (2nd turn) and shows clickable **Brief | Clean** toggle tabs in the card header.
+- Customize in `settings.json` (`final_mode`: `auto` | `brief` | `clean` | `full` | `eli5`, `adaptive_clean_above_words`, `dual_modes`, `format`: `auto` | `prose` | `bullets` | `flowchart`, `checkpoint_every_tool_steps`).
 
 ### Claude Code
 ```text
@@ -34,5 +35,5 @@ agy plugin install github:adola700/unslopper-plugin
 ## Hardware Speed Guide
 
 Decode speed on Q4_K_M scales with unified memory bandwidth:
-- **MacBook Air / Base M-chip (16 GB, ~10 tok/s):** Keep smart adaptive defaults (`brief` for 61–250w, `clean` for >250w, checkpoint every 5 steps).
+- **MacBook Air / Base M-chip (16 GB, ~10 tok/s):** Keep smart adaptive defaults (`brief` for 61–450w, `clean` + KV-cached `brief` toggle for >450w, checkpoint every 5 steps).
 - **MacBook Pro / Max / Ultra or GPU (~25–65+ tok/s):** Antigravity users can comfortably set `final_mode: "full"` (`final_max_tokens: 1800`) and lower `checkpoint_every_tool_steps` to `3` or `1`.
